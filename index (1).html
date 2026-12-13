@@ -1,0 +1,150 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Zones"><style>body{margin:0}[hidden]{display:none!important}:root{padding-block:env(safe-area-inset-top) env(safe-area-inset-bottom)}</style></head><body>
+<title>Zones Trading</title>
+<meta name="claude:search" content="Indicateur de trading pour téléphone, en français. Il détecte les FVG, order blocks, BOS et CHoCH, et donne des alertes avec entrée, stop-loss et take-profit sur les cryptos, l'or et le forex.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Une colonne : réglages, alerte, graphique, plan, historique */
+:root{--bg:#f3f5f4;--card:#fff;--fg:#14201c;--mut:#5d6b66;--line:#dbe2df;--up:#08805a;--down:#c33c3c;--acc:#9a6a00;--fvg:#2f5fc4;
+--font:system-ui,-apple-system,sans-serif;--num:ui-monospace,Menlo,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e1513;--card:#17201d;--fg:#e6eeeb;--mut:#93a39d;--line:#293531;--up:#2fbf8c;--down:#f06a6a;--acc:#e0ac3c;--fvg:#7aa2f7;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0e1513;--card:#17201d;--fg:#e6eeeb;--mut:#93a39d;--line:#293531;--up:#2fbf8c;--down:#f06a6a;--acc:#e0ac3c;--fvg:#7aa2f7;color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font:15px/1.45 var(--font)}
+main{max-width:640px;margin:0 auto;padding-block:14px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:grid;gap:12px}
+h1{font-size:18px;margin:0}h2{font-size:14px;margin:0 0 8px}
+.row,header{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;min-width:0}
+button,select{font:inherit;font-size:16px;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:0 12px;min-width:0}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--acc)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+label{display:grid;gap:3px;font-size:12px;color:var(--mut)}
+.mut{color:var(--mut);font-size:13px}.price{font:700 30px var(--num)}
+canvas{width:100%;height:380px;display:block}
+.big{font-weight:700;font-size:17px}.num{font-family:var(--num);white-space:pre-line}
+.buy{color:var(--up)}.sell{color:var(--down)}
+#alert{border:2px solid var(--acc)}
+.item{border-top:1px solid var(--line);padding:7px 0;font-size:13px}
+.check{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--fg);min-height:44px}
+#msg:empty{display:none}
+</style>
+<main>
+<header><h1>Zones Trading</h1><button id="connect">Activer les vrais prix</button></header>
+<div id="mode" class="mut">Démonstration : les prix et les signaux sont inventés.</div>
+<div id="msg" class="card" role="status"></div>
+<details class="card"><summary>Clé gratuite pour le forex</summary><p class="mut">Crée un compte gratuit sur twelvedata.com et colle ta clé ici. Elle reste sur ce téléphone et n'est envoyée qu'à Twelve Data. BTC, ETH et PAXG n'en ont pas besoin.</p><input id="key" type="password" autocomplete="off" placeholder="Clé Twelve Data" style="width:100%;font-size:16px;min-height:44px"></details>
+<div class="two">
+<label>Marché<select id="sym"><option value="PAXG">Or (PAXG)</option><option value="BTC">BTC</option><option value="ETH">ETH</option><option value="XAU/USD">XAU/USD (clé)</option><option value="EUR/USD">EUR/USD (clé)</option><option value="GBP/USD">GBP/USD (clé)</option><option value="USD/JPY">USD/JPY (clé)</option></select></label>
+<label>Unité de temps<select id="tf"><option>5m</option><option selected>15m</option><option>30m</option><option>1h</option><option>4h</option></select></label>
+</div>
+<div class="row"><button id="sound">Activer le son d'alerte</button><label class="check"><input type="checkbox" id="all"> Surveiller tous les marchés</label></div>
+<section id="alert" class="card" role="alert" hidden><div id="atext" class="big num"></div><button id="ok">Vu</button></section>
+<section class="card"><div class="row"><span id="price" class="price">—</span><span id="time" class="mut"></span></div>
+<canvas id="chart" aria-label="Graphique avec order blocks, FVG et cassures de structure"></canvas>
+<div class="mut">Zones pleines : order blocks (OB). Zones bleues : FVG. Traits : BOS et CHoCH.</div></section>
+<section class="card"><h2>Analyse</h2><div id="signal" class="big"></div><div id="levels" class="num"></div><div id="stats" class="mut"></div></section>
+<section class="card"><h2>Signaux passés sur ce graphique</h2><div id="score" class="mut"></div><div id="hist"></div></section>
+<p class="mut">PAXG est un jeton adossé à l'or : son prix diffère un peu de XAU/USD. Les alertes fonctionnent seulement quand l'application est ouverte à l'écran. Les signaux ne garantissent aucun gain. Le marché forex et or est fermé le week-end.</p>
+</main>
+<script>
+const $=id=>document.getElementById(id),SEC={"5m":300,"15m":900,"30m":1800,"1h":3600,"4h":14400,"1d":86400},HTF={"5m":"1h","15m":"1h","30m":"4h","1h":"4h","4h":"1d"};
+let live=false,V=null,seq=0,audio=null,scanning=false;
+const seen=new Set();
+const say=t=>$("msg").textContent=t,f=p=>p.toFixed(p>500?2:p>20?3:5),side=d=>d>0?"ACHAT":"VENTE";
+
+/* Lecture bougie par bougie : chaque décision n'utilise que le passé */
+function engine(k){
+let atr=0,trend=0,sh=null,sl=null,used={},signals=[],breaks=[],zones=[];
+for(let i=1;i<k.length;i++){const b=k[i],tr=Math.max(b.h-b.l,Math.abs(b.h-k[i-1].c),Math.abs(b.l-k[i-1].c));atr=i<=14?atr+(tr-atr)/i:(atr*13+tr)/14;
+ for(const s of signals)if(!s.res){const loss=s.dir>0?b.l<=s.sl:b.h>=s.sl,win=s.dir>0?b.h>=s.tp:b.l<=s.tp;if(loss)s.res="SL";else if(win)s.res="TP"}
+ /* signal : retour dans une zone, dans le sens de la structure */
+ for(const z of zones){if(z.dead)continue;
+  const hit=z.dir>0?b.l<=z.hi:b.h>=z.lo,broken=z.dir>0?b.c<z.lo:b.c>z.hi;
+  if(broken){z.dead=1;continue}
+  if(hit&&!z.hit){z.hit=1;const react=z.dir>0?b.c>b.o&&b.c>z.lo:b.c<b.o&&b.c<z.hi;
+   if(react&&trend===z.dir&&i>20&&!signals.some(s=>i-s.i<6&&s.dir===z.dir)){const stop=z.dir>0?Math.min(z.lo,b.l)-.25*atr:Math.max(z.hi,b.h)+.25*atr;signals.push({i,t:b.t,dir:z.dir,entry:b.c,sl:stop,tp:b.c+2*(b.c-stop),why:z.type})}}
+  else if(!hit)z.hit=0;
+  if(z.type==="FVG"&&(z.dir>0?b.l<=z.lo:b.h>=z.hi))z.dead=1}
+ /* FVG : trou entre la bougie i-2 et la bougie i */
+ if(i>=2){const a=k[i-2];if(b.l-a.h>=.25*atr)zones.push({type:"FVG",dir:1,lo:a.h,hi:b.l,i:i-1});if(a.l-b.h>=.25*atr)zones.push({type:"FVG",dir:-1,lo:b.h,hi:a.l,i:i-1})}
+ /* sommets et creux confirmés 3 bougies plus tard */
+ const p=i-3;if(p>=3){const w=k.slice(p-3,i+1);if(k[p].h===Math.max(...w.map(x=>x.h)))sh={v:k[p].h,i:p};if(k[p].l===Math.min(...w.map(x=>x.l)))sl={v:k[p].l,i:p}}
+ /* BOS / CHoCH et order block */
+ for(const [sw,dir] of [[sh,1],[sl,-1]]){if(!sw||used[dir]===sw.i||!(dir>0?b.c>sw.v:b.c<sw.v))continue;used[dir]=sw.i;
+  breaks.push({dir,i,from:sw.i,v:sw.v,type:trend===-dir?"CHoCH":"BOS"});trend=dir;
+  for(let j=i-1;j>=Math.max(0,sw.i);j--)if(dir>0?k[j].c<k[j].o:k[j].c>k[j].o){zones.push({type:"OB",dir,lo:k[j].l,hi:k[j].h,i:j});break}}
+}
+const price=k[k.length-1].c,open=zones.filter(z=>!z.dead),near=(t,d)=>open.filter(z=>z.type===t&&z.dir===d).sort((x,y)=>Math.abs((x.lo+x.hi)/2-price)-Math.abs((y.lo+y.hi)/2-price)).slice(0,2);
+return{trend,atr,signals,breaks,zones:["OB","FVG"].flatMap(t=>[1,-1].flatMap(d=>near(t,d)))}}
+
+function draw(){const cv=$("chart"),w=cv.clientWidth,h=380,r=devicePixelRatio||1;cv.width=w*r;cv.height=h*r;const g=cv.getContext("2d");g.scale(r,r);if(!V)return;
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim(),k=V.k,A=V.A,N=Math.min(70,k.length),st=k.length-N,v=k.slice(st),pw=w-58,step=pw/N;
+const lo=Math.min(...v.map(x=>x.l))-A.atr,hi=Math.max(...v.map(x=>x.h))+A.atr,Y=p=>h-(p-lo)/(hi-lo)*h,X=i=>(i-st)*step+step/2;
+g.save();g.beginPath();g.rect(0,0,pw,h);g.clip();g.font="10px system-ui";
+for(const z of A.zones){const x=Math.max(0,(z.i-st)*step),c=css(z.type==="FVG"?"--fvg":z.dir>0?"--up":"--down");g.fillStyle=c;g.globalAlpha=.18;g.fillRect(x,Y(z.hi),pw-x,Y(z.lo)-Y(z.hi));g.globalAlpha=1;g.fillText(z.type+(z.dir>0?" ↑":" ↓"),pw-34,Y(z.hi)+10)}
+v.forEach((c,n)=>{const i=n+st;g.fillStyle=g.strokeStyle=css(c.c>=c.o?"--up":"--down");g.beginPath();g.moveTo(X(i),Y(c.h));g.lineTo(X(i),Y(c.l));g.stroke();g.fillRect(X(i)-step*.35,Y(Math.max(c.o,c.c)),step*.7,Math.max(1,Math.abs(Y(c.o)-Y(c.c))))});
+for(const b of A.breaks.filter(b=>b.i>=st).slice(-4)){g.strokeStyle=g.fillStyle=css(b.type==="CHoCH"?"--acc":"--mut");g.beginPath();g.moveTo(X(b.from),Y(b.v));g.lineTo(X(b.i),Y(b.v));g.stroke();g.fillText(b.type,Math.max(2,X(b.i)-30),Y(b.v)-3)}
+g.fillStyle=css("--fg");g.font="bold 14px system-ui";for(const s of A.signals.filter(s=>s.i>=st))g.fillText(s.dir>0?"▲":"▼",X(s.i)-6,Y(s.dir>0?k[s.i].l:k[s.i].h)+(s.dir>0?15:-5));
+g.restore();g.fillStyle=css("--mut");g.font="11px ui-monospace,monospace";for(let i=1;i<6;i++){const p=lo+(hi-lo)*i/6;g.fillText(f(p),pw+4,Y(p)+4)}}
+
+const text=s=>`Entrée  ${f(s.entry)}\nSL      ${f(s.sl)}\nTP      ${f(s.tp)}`;
+function show(){const{k,A,H,htf}=V,price=V.price;$("price").textContent=f(price);
+const s=A.signals[A.signals.length-1],fresh=s&&!s.res&&s.i>=k.length-3,el=$("signal");el.className="big";
+if(fresh){el.textContent=`${side(s.dir)} : retour dans un ${s.why}`;el.classList.add(s.dir>0?"buy":"sell");$("levels").textContent=text(s)}
+else{el.textContent="Attendre";const z=A.zones.filter(z=>z.dir===A.trend&&(z.dir>0?z.lo<price:z.hi>price)).sort((a,b)=>Math.abs(price-a.hi)-Math.abs(price-b.hi))[0];
+ if(z){const e=z.dir>0?z.hi:z.lo,stop=z.dir>0?z.lo-.25*A.atr:z.hi+.25*A.atr;$("levels").textContent=`Zone à surveiller (${side(z.dir)}, ${z.type})\n`+text({entry:e,sl:stop,tp:e+2*(e-stop)})+"\nAttendre une bougie de réaction."}else $("levels").textContent="Pas de zone exploitable pour le moment."}
+const last=A.breaks[A.breaks.length-1],name=d=>d>0?"haussière":d<0?"baissière":"indéterminée";
+$("stats").textContent=`Structure ${name(A.trend)} · dernière cassure : ${last?last.type:"aucune"} · ${htf} : ${H===null?"non disponible":name(H)}`+(fresh&&H!==null?(H===s.dir?" (confirme le signal)":" (ne confirme pas, prudence)"):"");
+const done=A.signals.filter(x=>x.res),wins=done.filter(x=>x.res==="TP").length;
+$("score").textContent=done.length?`${wins} au TP, ${done.length-wins} au SL sur ${done.length} signaux terminés (sans spread ni frais). Petit échantillon : ce n'est pas une preuve.`:"Aucun signal terminé sur cet historique.";
+$("hist").textContent="";for(const x of A.signals.slice(-6).reverse()){const d=document.createElement("div");d.className="item";d.textContent=`${x.t>0?new Date(x.t<1e12?x.t*1000:x.t).toLocaleString("fr-FR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})+" · ":""}${side(x.dir)} ${f(x.entry)} · SL ${f(x.sl)} · TP ${f(x.tp)} · ${x.res||"en cours"}`;$("hist").append(d)}
+draw()}
+
+function beep(){if(!audio)return;audio.resume();[0,.25,.5].forEach(t=>{const o=audio.createOscillator();o.frequency.value=880;o.connect(audio.destination);o.start(audio.currentTime+t);o.stop(audio.currentTime+t+.15)})}
+function alertOn(sym,tf,k,A){const s=A.signals[A.signals.length-1];if(!s||s.res||s.i!==k.length-1||Date.now()-s.t>3*SEC[tf]*1000)return;const id=[sym,tf,s.dir,s.t||s.entry].join();if(seen.has(id))return;seen.add(id);
+$("atext").textContent=`${side(s.dir)} ${sym} ${tf}\n${text(s)}`;$("alert").hidden=false;beep()}
+
+function demo(sym,tf){let p={PAXG:4200,BTC:90000,ETH:3000,"XAU/USD":4200,"EUR/USD":1.15,"GBP/USD":1.32,"USD/JPY":152}[sym],s=sym.charCodeAt(0)*97+tf.length*31+tf.charCodeAt(0);
+const rnd=()=>(s=(s*16807)%2147483647)/2147483647,out=[];let drift=0;for(let i=0;i<300;i++){if(i%40===0)drift=(rnd()-.5)*.5;const o=p,u=p*.001;p=o+(rnd()-.5+drift)*u*(rnd()>.9?5:1.4);out.push({t:0,o,c:p,h:Math.max(o,p)+rnd()*u*.4,l:Math.min(o,p)-rnd()*u*.4})}return out}
+function parse(x){if(typeof x==="string"){try{x=JSON.parse(x)}catch{return[]}}
+if(x&&!Array.isArray(x)){for(const n of["candles","data","bars","klines","result","ohlcv"])if(x[n])return parse(x[n]);return[]}
+const num=(k,...n)=>{for(const m of n)if(k[m]!=null)return Number(k[m]);return NaN};
+const rows=(x||[]).map(k=>Array.isArray(k)?{t:+k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4]}:{t:num(k,"t","time","timestamp","openTime")||Date.parse(String(k.datetime).replace(" ","T")+"Z")||0,o:num(k,"o","open"),h:num(k,"h","high"),l:num(k,"l","low"),c:num(k,"c","close")}).filter(k=>[k.o,k.h,k.l,k.c].every(Number.isFinite));
+if(rows.length>1&&rows[0].t>rows[rows.length-1].t)rows.reverse();return rows}
+const fail=e=>say(e instanceof TypeError?"Impossible de joindre le fournisseur de prix. Vérifie ta connexion. Dans l'aperçu Claude, seule la démonstration fonctionne.":e.message);
+const KEYLESS=["PAXG","BTC","ETH"],cache={};
+/* cryptos : Binance, sans clé. Forex et or : Twelve Data, clé gratuite */
+async function get(sym,tf){if(!live)return demo(sym,tf);
+if(KEYLESS.includes(sym)){const r=await fetch(`https://data-api.binance.vision/api/v3/klines?symbol=${sym}USDT&interval=${tf}&limit=500`);if(!r.ok)throw Error("Binance ne répond pas ("+r.status+").");return parse(await r.json())}
+const key=$("key").value.trim();if(!key)throw Error("Ajoute ta clé gratuite Twelve Data pour "+sym+", ou choisis Or (PAXG), BTC ou ETH.");
+const int={"5m":"5min","15m":"15min","30m":"30min","1h":"1h","4h":"4h","1d":"1day"}[tf];
+const j=await(await fetch(`https://api.twelvedata.com/time_series?symbol=${sym}&interval=${int}&outputsize=500&timezone=UTC&apikey=${encodeURIComponent(key)}`)).json();
+if(j.status==="error")throw Error("Twelve Data : "+j.message);return parse(j.values||[])}
+/* la tendance supérieure change lentement : gardée 15 minutes pour économiser le quota */
+async function higher(sym,tf){const id=live+sym+tf,c=cache[id];if(c&&Date.now()-c.at<9e5)return c.H;const r=await get(sym,tf);if(r.length<=60)return null;const H=engine(r.slice(0,-1)).trend;cache[id]={H,at:Date.now()};return H}
+
+async function load(){const n=++seq,sym=$("sym").value,tf=$("tf").value,htf=HTF[tf];
+try{const raw=await get(sym,tf);if(n!==seq)return;
+ if(raw.length<60){clear();say("Données illisibles ou trop courtes pour ce marché. Envoie une capture de ce message à Claude.");return}
+ const k=raw.slice(0,-1),A=engine(k);let H=null;try{H=await higher(sym,htf)}catch{}
+ if(n!==seq)return;V={k,A,H,htf,price:raw[raw.length-1].c};show();if(live){say("");alertOn(sym,tf,k,A)}
+ $("time").textContent=live?"mis à jour "+new Date().toLocaleTimeString("fr-FR"):"démo"}catch(e){if(n===seq){clear();fail(e)}}}
+function clear(){V=null;for(const i of["signal","levels","stats","score","hist","time"])$(i).textContent="";$("price").textContent="—";draw()}
+
+async function scan(){if(!live||!$("all").checked||scanning)return;scanning=true;const tf=$("tf").value;
+for(const o of $("sym").options){if(o.value===$("sym").value||(!KEYLESS.includes(o.value)&&!$("key").value.trim()))continue;try{const raw=await get(o.value,tf);if(raw.length>60){const k=raw.slice(0,-1);alertOn(o.value,tf,k,engine(k))}}catch{}}
+scanning=false}
+
+$("sym").onchange=$("tf").onchange=()=>{if(live)clear();load()};
+$("all").onchange=scan;
+$("sound").onclick=()=>{const C=window.AudioContext||window.webkitAudioContext;if(!C){say("Son indisponible sur ce navigateur.");return}audio=audio||new C();beep();$("sound").textContent="Son activé (tester)"};
+$("ok").onclick=()=>$("alert").hidden=true;
+function start(){live=true;clear();$("connect").hidden=true;$("mode").textContent="Vrais prix (Binance et Twelve Data), actualisés toutes les 2 minutes.";say("");load().then(scan)}
+$("connect").onclick=start;
+try{$("key").value=localStorage.getItem("tdkey")||""}catch{}
+$("key").onchange=()=>{try{localStorage.setItem("tdkey",$("key").value.trim())}catch{}if(live)load()};
+addEventListener("resize",draw);matchMedia("(prefers-color-scheme: dark)").addEventListener("change",draw);
+new MutationObserver(draw).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
+setInterval(()=>{if(live&&!document.hidden)load().then(scan)},120000);
+if(location.hostname.endsWith("github.io"))start();else load();
+</script>
+</body></html>
